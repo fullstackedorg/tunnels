@@ -27,6 +27,7 @@ test("edge-lifecycle: telemetry hooks lifeline_connect and lifeline_disconnect f
 
     let connectHookFired = false;
     let disconnectHookReason = "";
+    let disconnectRtt: any;
 
     registerHook("lifeline_connect", (_req, edge) => {
         if (edge.name === "Telemetry Edge") {
@@ -34,9 +35,10 @@ test("edge-lifecycle: telemetry hooks lifeline_connect and lifeline_disconnect f
         }
     });
 
-    registerHook("lifeline_disconnect", (_req, edge, reason) => {
+    registerHook("lifeline_disconnect", (_req, edge, reason, rtt) => {
         if (edge.name === "Telemetry Edge") {
             disconnectHookReason = reason;
+            disconnectRtt = rtt;
         }
     });
 
@@ -54,11 +56,13 @@ test("edge-lifecycle: telemetry hooks lifeline_connect and lifeline_disconnect f
         });
 
         assert.ok(connectHookFired, "lifeline_connect should have fired");
+        await new Promise((r) => setTimeout(r, 20)); // the pong of the Hub's first ping
 
         ws.close(1000, "client_close");
         await new Promise((r) => setTimeout(r, 50));
 
         assert.equal(disconnectHookReason, "client_close");
+        assert.equal(disconnectRtt?.samples, 1, `rtt ${JSON.stringify(disconnectRtt)}`);
     } finally {
         clearHooks();
         await hub.close();

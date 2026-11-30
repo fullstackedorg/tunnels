@@ -49,7 +49,7 @@ The first argument to every hook callback is consistently the caller/context obj
 
 - Hub HTTP and tunnel hooks receive `req` (`IncomingMessageWithDeny`, carrying `req.id`, `clientIp`, and `correlationId`).
 - Edge hooks receive `context` (`EdgeStreamContext`, carrying `context.reqId` and client metadata).
-- System-level telemetry hooks without an incoming HTTP request context (`lifeline_disconnect` when a lifeline drops, or `log` for logger records) pass `null` as the first argument (`(null, edge, reason)` and `(null, entry)`), ensuring uniform handler signatures.
+- System-level telemetry hooks without an incoming HTTP request context (`lifeline_disconnect` when a lifeline drops, or `log` for logger records) pass `null` as the first argument (`(null, edge, reason, rtt)` and `(null, entry)`), ensuring uniform handler signatures.
 
 ## Catalog
 
@@ -76,7 +76,7 @@ The first argument to every hook callback is consistently the caller/context obj
 | `tunnel_connected`        | Connected     | Worker              | `(req, tunnel, remoteSocket, targetSocket)` | Both streams established, before they resume. `remoteSocket` is the runtime's mux stream; `targetSocket` is the target socket (direct) or the stream on the Edge's relay session (relayed). |
 | `tunnel_end`              | Telemetry     | Worker              | `(req, tunnel, reason, error?)`             | Stream ended. `reason` is from the [taxonomy](../1-concepts/protocol-spec.md#close-reason-taxonomy). Optional `error` holds the underlying `Error` (if the session ended abnormally).       |
 | `lifeline_connect`        | Gating        | Worker              | `(req, edge)`                               | Lifeline or relay session (`x-relay-worker` header) with a valid edge token, before upgrade.                                                                                                |
-| `lifeline_disconnect`     | Telemetry     | Lifeline worker     | `(null, edge, reason)`                      | Lifeline closed (`heartbeat_timeout`, `superseded`, `token_rolled`, `edge_deleted`, `hub_shutdown`, `client_close`).                                                                        |
+| `lifeline_disconnect`     | Telemetry     | Lifeline worker     | `(null, edge, reason, rtt?)`                | Lifeline closed (`heartbeat_timeout`, `superseded`, `token_rolled`, `edge_deleted`, `hub_shutdown`, `client_close`); `rtt` is the lifeline's ping round trip.                               |
 | `log`                     | Telemetry     | Primary and workers | `(null, entry)`                             | Every emitted log entry. See [Logger](../3-subsystems/logger.md).                                                                                                                           |
 
 ### Edge

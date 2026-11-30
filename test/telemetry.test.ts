@@ -29,6 +29,7 @@ test("telemetry: full lifecycle hooks (tunnel_start, tunnel_connected, tunnel_en
     let connectedCount = 0;
     let endCount = 0;
     let endReason = "";
+    let endRtt: any;
 
     registerHook("tunnel_start", () => {
         startCount++;
@@ -38,9 +39,10 @@ test("telemetry: full lifecycle hooks (tunnel_start, tunnel_connected, tunnel_en
         connectedCount++;
     });
 
-    registerHook("tunnel_end", (_req, _tunnel, reason) => {
+    registerHook("tunnel_end", (req, _tunnel, reason) => {
         endCount++;
         endReason = reason;
+        endRtt = req.rtt?.();
     });
 
     try {
@@ -78,6 +80,9 @@ test("telemetry: full lifecycle hooks (tunnel_start, tunnel_connected, tunnel_en
 
         assert.equal(endCount, 1);
         assert.equal(endReason, "client_close");
+        // the session's round trip, from the Hub's ping at the upgrade (inherited by the stream)
+        assert.ok(endRtt?.samples >= 1, `rtt ${JSON.stringify(endRtt)}`);
+        assert.ok(endRtt.minMs >= 0 && endRtt.minMs <= endRtt.maxMs);
     } finally {
         if (hub) await hub.close();
         await echo.close();

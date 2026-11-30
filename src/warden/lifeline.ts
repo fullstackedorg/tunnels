@@ -6,7 +6,12 @@ import { kv } from "../kv/index.ts";
 import { storage } from "../storage/index.ts";
 import { logger } from "../utils/logger.ts";
 import { runGatingHook, dispatchTelemetry } from "../utils/hooks.ts";
-import { closeWithReason, getLocalCloseReason, registerHeartbeat } from "../ws/heartbeat.ts";
+import {
+    closeWithReason,
+    getLocalCloseReason,
+    getRtt,
+    registerHeartbeat,
+} from "../ws/heartbeat.ts";
 import { createWebSocketServer } from "../ws/index.ts";
 import { severedSince } from "../tunnels/registry.ts";
 import { relayRequestFailed, suspectRelays } from "./relays.ts";
@@ -205,5 +210,6 @@ async function onLifelineClosed(edge: Edge, ws: WebSocket, workerId: string, rea
         }
     }
 
-    dispatchTelemetry("lifeline_disconnect", null, edge, reason);
+    // the lifeline's round trip to the Edge (Hub pings), undefined before a first pong
+    dispatchTelemetry("lifeline_disconnect", null, edge, reason, getRtt(ws));
 }

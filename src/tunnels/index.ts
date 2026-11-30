@@ -7,7 +7,12 @@ import { CLOSE_CODES, DEFAULT_CONNECT_TIMEOUT, isReason, type Reason } from "../
 import { runGatingHook, dispatchTelemetry } from "../utils/hooks.ts";
 import { logger } from "../utils/logger.ts";
 import { createWebSocketServer } from "../ws/index.ts";
-import { closeWithReason, getLocalCloseReason, registerHeartbeat } from "../ws/heartbeat.ts";
+import {
+    closeWithReason,
+    getLocalCloseReason,
+    getRtt,
+    registerHeartbeat,
+} from "../ws/heartbeat.ts";
 import { MuxSession, type MuxStream } from "../mux/session.ts";
 import { registerSession, severedSince, unregisterSession } from "./registry.ts";
 import { connectDirectTarget } from "./direct.ts";
@@ -54,6 +59,7 @@ export async function handleTunnelUpgrade(
 
 function runMuxSession(req: IncomingMessageWithDeny, ws: WebSocket, tunnel: Tunnel): void {
     registerHeartbeat(ws);
+    req.rtt = () => getRtt(ws);
     // the tunnel or its Edge was severed while this upgrade was set up from its old state
     const severed = severedSince(req.resolvedAt, { tunnelId: tunnel.id, edgeId: tunnel.edgeId });
     if (severed) {

@@ -38,7 +38,29 @@ interface HeartbeatRecord {
     onTimeout?: () => void;
 }
 
+/** Round trip of a WebSocket's pings, in ms: the network both ways plus the peer's read loop. */
+export interface RttStats {
+    samples: number;
+    minMs: number;
+    meanMs: number;
+    maxMs: number;
+    lastMs: number;
+}
+
+interface RttRecord {
+    /** The ping awaiting its pong: a late pong of an earlier ping is not a sample. */
+    pending?: { seq: number; at: number };
+    samples: number;
+    min: number;
+    max: number;
+    sum: number;
+    last: number;
+}
+
 const connections = new Map<WebSocket, HeartbeatRecord>();
+// Kept past the close, so close handlers can still report the session's round trip.
+const rtts = new WeakMap<WebSocket, RttRecord>();
+let pingSeq = 0;
 let sweepIntervalMs = DEFAULT_HEARTBEAT_INTERVAL * 1000;
 let timeoutLimitMs = DEFAULT_HEARTBEAT_TIMEOUT * 1000;
 let sweepTimer: NodeJS.Timeout | null = null;
@@ -78,11 +100,7 @@ function runSweep(): void {
             }
         }
 
-        try {
-            ws.ping();
-        } catch {
-            // ignore ping errors
-        }
+        sendPing(ws);
     }
 
     if (connections.size === 0 && sweepTimer) {
@@ -99,6 +117,48 @@ export function setHeartbeatConfig(intervalSeconds: number, timeoutSeconds: numb
         sweepTimer = null;
         ensureSweepTimer();
     }
+}
+
+/** Pings with a 4-byte sequence the peer echoes in its pong (RFC 6455 5.5.3). */
+function sendPing(ws: WebSocket): void {
+    const rtt = rtts.get(ws);
+    pingSeq = (pingSeq + 1) >>> 0;
+    const payload = Buffer.alloc(4);
+    payload.writeUInt32BE(pingSeq);
+    try {
+        ws.ping(payload);
+        if (rtt) rtt.pending = { seq: pingSeq, at: performance.now() };
+    } catch {
+        // ignore ping errors
+    }
+}
+
+function samplePong(ws: WebSocket, data: Buffer): void {
+    const rtt = rtts.get(ws);
+    const pending = rtt?.pending;
+    if (!rtt || !pending || data.length !== 4 || data.readUInt32BE(0) !== pending.seq) return;
+    const ms = performance.now() - pending.at;
+    rtt.pending = undefined;
+    rtt.samples++;
+    rtt.min = Math.min(rtt.min, ms);
+    rtt.max = Math.max(rtt.max, ms);
+    rtt.sum += ms;
+    rtt.last = ms;
+}
+
+const round = (n: number) => Math.round(n * 100) / 100;
+
+/** The round trip of this side's pings on `ws` so far, also after it closed; undefined before a pong. */
+export function getRtt(ws: WebSocket): RttStats | undefined {
+    const rtt = rtts.get(ws);
+    if (!rtt || rtt.samples === 0) return undefined;
+    return {
+        samples: rtt.samples,
+        minMs: round(rtt.min),
+        meanMs: round(rtt.sum / rtt.samples),
+        maxMs: round(rtt.max),
+        lastMs: round(rtt.last),
+    };
 }
 
 function onError(err: Error): void {
@@ -119,8 +179,12 @@ export function registerHeartbeat(
     const onFrame = () => {
         record.lastReceived = Date.now();
     };
+    const onPong = (data: Buffer) => {
+        record.lastReceived = Date.now();
+        samplePong(ws, data);
+    };
 
-    ws.on("pong", onFrame);
+    ws.on("pong", onPong);
     ws.on("ping", onFrame);
     ws.on("message", onFrame);
     // ws closes the WebSocket after a protocol error (1009 for a message over maxPayload, 1002,
@@ -128,10 +192,13 @@ export function registerHeartbeat(
     ws.on("error", onError);
 
     connections.set(ws, record);
+    rtts.set(ws, { samples: 0, min: Infinity, max: 0, sum: 0, last: 0 });
     ensureSweepTimer();
+    // A first round trip right away: most sessions close before the first sweep.
+    if (ws.readyState === ws.OPEN) sendPing(ws);
 
     const cleanup = () => {
-        ws.off("pong", onFrame);
+        ws.off("pong", onPong);
         ws.off("ping", onFrame);
         ws.off("message", onFrame);
         connections.delete(ws);

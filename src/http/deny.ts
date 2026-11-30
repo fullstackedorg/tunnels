@@ -2,6 +2,7 @@ import http, { type IncomingMessage, type ServerResponse } from "node:http";
 import type { Duplex } from "node:stream";
 import crypto from "node:crypto";
 import { resolveClientIp } from "../utils/net.ts";
+import type { RttStats } from "../ws/heartbeat.ts";
 
 export interface DenyOptions {
     headers?: Record<string, string>;
@@ -14,6 +15,8 @@ export interface IncomingMessageWithDeny extends IncomingMessage {
     correlationId?: string;
     /** When the upgrade's token started resolving (ms since epoch), see severedSince. */
     resolvedAt?: number;
+    /** A tunnel session's round trip to the runtime so far (Hub pings), on its streams too. */
+    rtt?: () => RttStats | undefined;
     denied: boolean;
     denyReason?: string;
     deny(

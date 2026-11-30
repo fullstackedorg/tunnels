@@ -189,9 +189,10 @@ test("warden: a relay session cut without a close is skipped after a second and 
     const relay = registerRelay(edge, ws);
     const ago = (ms: number) => Date.now() - ms;
 
-    // idle sessions are pinged too, and an answer clears the probe
+    // idle sessions are pinged too (after the heartbeat's ping at registration), and an answer
+    // clears the probe
     probeRelays();
-    assert.equal(ws.pings, 1);
+    assert.equal(ws.pings, 2);
     assert.ok(relay.probeSince > 0);
     await new Promise((r) => queueMicrotask(() => r(null)));
     assert.equal(relay.probeSince, 0);
@@ -238,7 +239,7 @@ test("warden: a new lifeline makes the Edge's relay sessions wait for a pong, an
     assert.equal(pickRelay(edge), relay);
 
     suspectRelays(edge);
-    assert.equal(ws.pings, 1, "pinged at once");
+    assert.equal(ws.pings, 2, "pinged at once (after the heartbeat's ping at registration)");
     assert.equal(pickRelay(edge), undefined, "not picked before it answers");
     assert.deepEqual(requests, [edge], "a fresh session asked for");
     await new Promise((r) => queueMicrotask(() => r(null)));
